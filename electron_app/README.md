@@ -29,3 +29,4 @@ Notes
 -----
 - Set NICEVOICE_PYTHON to override the Python executable path.
 - The app expects server.py one level above this folder.
+- On Windows, Python 3 must be installed (or set NICEVOICE_PYTHON).

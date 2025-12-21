@@ -1,4 +1,4 @@
-const { app, BrowserWindow } = require("electron");
+const { app, BrowserWindow, dialog } = require("electron");
 const path = require("path");
 const http = require("http");
 const { spawn } = require("child_process");
@@ -36,25 +36,55 @@ async function waitForServerReady() {
   return false;
 }
 
-function startServerIfNeeded() {
-  return pingServer().then((ok) => {
-    if (ok) return null;
-
-    const pythonBin = process.env.NICEVOICE_PYTHON || "python3";
-    const serverPath = app.isPackaged
-      ? path.join(process.resourcesPath, "server.py")
-      : path.join(__dirname, "..", "server.py");
-    const cwd = app.isPackaged
-      ? process.resourcesPath
-      : path.join(__dirname, "..");
-
-    serverProcess = spawn(pythonBin, [serverPath], {
-      cwd,
-      stdio: "ignore",
+async function trySpawnServer(command, args, cwd) {
+  return new Promise((resolve) => {
+    const proc = spawn(command, args, { cwd, stdio: "ignore" });
+    proc.on("error", (err) => {
+      if (err && err.code === "ENOENT") {
+        resolve(null);
+      } else {
+        resolve(null);
+      }
     });
-
-    return serverProcess;
+    proc.on("spawn", () => resolve(proc));
   });
+}
+
+async function startServerIfNeeded() {
+  const ok = await pingServer();
+  if (ok) return null;
+
+  const serverPath = app.isPackaged
+    ? path.join(process.resourcesPath, "server.py")
+    : path.join(__dirname, "..", "server.py");
+  const cwd = app.isPackaged
+    ? process.resourcesPath
+    : path.join(__dirname, "..");
+
+  const candidates = [];
+  if (process.env.NICEVOICE_PYTHON) {
+    candidates.push(process.env.NICEVOICE_PYTHON);
+  }
+  if (process.platform === "win32") {
+    candidates.push("python", "py");
+  } else {
+    candidates.push("python3", "python");
+  }
+
+  for (const cmd of candidates) {
+    // eslint-disable-next-line no-await-in-loop
+    const proc = await trySpawnServer(cmd, [serverPath], cwd);
+    if (proc) {
+      serverProcess = proc;
+      return proc;
+    }
+  }
+
+  dialog.showErrorBox(
+    "Python not found",
+    "无法启动服务：未找到可用的 Python。请安装 Python 3，或设置环境变量 NICEVOICE_PYTHON 指向 Python 路径。"
+  );
+  return null;
 }
 
 async function createWindow() {
