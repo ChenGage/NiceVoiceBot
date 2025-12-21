@@ -1,0 +1,29 @@
+Electron Wrapper (Dev)
+======================
+
+This Electron app launches the existing Python server and opens the UI.
+It keeps the original codebase intact.
+
+Setup
+-----
+1) Install Node.js
+2) Install dependencies:
+   npm install
+
+Run
+---
+From this folder:
+  npm start
+
+Build Installer
+---------------
+macOS (DMG):
+  npm run build:mac
+
+Windows (NSIS):
+  npm run build:win
+
+Notes
+-----
+- Set NICEVOICE_PYTHON to override the Python executable path.
+- The app expects server.py one level above this folder.

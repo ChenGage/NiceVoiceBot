@@ -1,0 +1,30 @@
+name: Build Windows Electron Installer
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-win:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install dependencies
+        working-directory: electron_app
+        run: npm install
+
+      - name: Build Windows installer
+        working-directory: electron_app
+        run: npm run build:win
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NiceVoiceBot-Windows-Installer
+          path: electron_app/dist/*.exe

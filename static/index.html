@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <title>NiceVoice Pro</title>
+    <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css" />
+    <style>
+        body { margin: 0; background-color: #f5f7fa; font-family: "PingFang SC", "Microsoft YaHei", sans-serif; }
+        .app-container { max-width: 1280px; margin: 20px auto; padding: 0 20px; }
+        .card { background: white; border-radius: 12px; padding: 24px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); margin-bottom: 24px; }
+        .header { display: flex; justify-content: space-between; align-items: center; }
+        .header-title { font-size: 24px; font-weight: 600; color: #1f2f3d; display: flex; align-items: center; }
+        .toolbar { background: #fdfdfd; border: 1px solid #eee; padding: 16px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+        .status-bar { margin-top: 20px; padding-top: 20px; border-top: 1px solid #f0f0f0; display: flex; align-items: center; }
+        .log-box { flex: 1; margin-right: 20px; background: #fafafa; padding: 10px; border-radius: 6px; border: 1px solid #eee; font-size: 13px; color: #666; }
+        .import-preview { background: #fafafa; padding: 10px; border-radius: 4px; margin-top: 10px; border: 1px dashed #ccc; }
+        .count-badge { font-weight: bold; color: #409EFF; font-size: 16px; }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <div class="app-container">
+            <div class="card header">
+                <div class="header-title">
+                    🎙️ NiceVoice 批量工厂
+                    <el-tag effect="dark" type="success" style="margin-left: 10px;">状态同步版</el-tag>
+                </div>
+                <div>
+                    <el-button type="warning" @click="login" plain>1. 登录</el-button>
+                    <el-button type="primary" @click="fetchVoices" :loading="loadingVoices" plain>2. 刷新音色</el-button>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="toolbar">
+                    <div style="display: flex; gap: 10px;">
+                        <el-button type="success" size="large" @click="openImportDialog">📥 3. 导入文案</el-button>
+                        <el-button type="danger" link @click="clearData">清空</el-button>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                        <span style="font-size: 14px; color: #666;">批量设置:</span>
+                        <el-select v-model="batchVoice" placeholder="选择音色" style="width: 240px;" filterable>
+                            <el-option v-for="v in voices" :key="v" :label="v" :value="v"></el-option>
+                        </el-select>
+                        <el-button type="primary" @click="applyBatch">应用</el-button>
+                    </div>
+                </div>
+
+                <el-table :data="tasks" height="500" border stripe @selection-change="handleSelect">
+                    <el-table-column type="selection" width="50" align="center"></el-table-column>
+                    <el-table-column prop="id" label="ID" width="70" align="center"></el-table-column>
+                    <el-table-column label="配音角色" width="250">
+                        <template #default="scope">
+                            <el-select v-model="scope.row.voice" size="small" filterable style="width: 100%">
+                                <el-option v-for="v in voices" :key="v" :label="v" :value="v"></el-option>
+                            </el-select>
+                        </template>
+                    </el-table-column>
+                    <el-table-column label="文案内容" min-width="350">
+                        <template #default="scope">
+                            <el-input v-model="scope.row.text" type="textarea" :rows="2" autosize></el-input>
+                        </template>
+                    </el-table-column>
+                    <el-table-column prop="status" label="状态" width="120" align="center">
+                        <template #default="scope">
+                            <el-tag :type="getStatusType(scope.row.status)">{{ scope.row.status }}</el-tag>
+                        </template>
+                    </el-table-column>
+                    <el-table-column label="操作" width="120" align="center" fixed="right">
+                        <template #default="scope">
+                            <el-button 
+                                v-if="files[String(scope.row.id)]" 
+                                type="success" 
+                                size="small" 
+                                @click="downloadFile(files[String(scope.row.id)])"
+                            >
+                                ⬇️ 下载
+                            </el-button>
+                        </template>
+                    </el-table-column>
+                </el-table>
+
+                <div class="status-bar">
+                    <div class="log-box">
+                        <div style="margin-bottom: 5px;">日志: {{ logMsg }}</div>
+                        <el-progress :percentage="progress" :stroke-width="8" striped striped-flow v-if="isRunning"></el-progress>
+                    </div>
+                    <el-button
+                        v-if="selection.length > 0"
+                        type="primary"
+                        size="large"
+                        @click="downloadSelected"
+                        style="width: 200px; font-size: 18px;"
+                    >
+                        ⬇️ 下载勾选
+                    </el-button>
+                    <el-button
+                        v-if="batchDownload"
+                        type="primary"
+                        size="large"
+                        @click="downloadFile(batchDownload)"
+                        style="width: 200px; font-size: 18px;"
+                    >
+                        ⬇️ 下载全部
+                    </el-button>
+                    <el-button type="success" size="large" @click="runTasks" :loading="isRunning" style="width: 200px; font-size: 18px;">
+                        {{ isRunning ? '生产中...' : '🚀 4. 开始生产' }}
+                    </el-button>
+                </div>
+            </div>
+        </div>
+
+        <el-dialog v-model="importVisible" title="智能文案导入" width="60%">
+            <div style="margin-bottom: 15px;">
+                <el-radio-group v-model="splitMode" size="large">
+                    <el-radio-button label="excel">Excel (双引号)</el-radio-button>
+                    <el-radio-button label="blankline">空行分割</el-radio-button>
+                    <el-radio-button label="line">单行分割</el-radio-button>
+                </el-radio-group>
+            </div>
+            <div style="margin-bottom: 10px;">
+                <input type="file" accept=".xlsx,.csv" @change="handleFile" />
+            </div>
+            <div v-if="excelHeaders.length" style="margin-bottom: 10px; color: #666;">
+                默认读取第一列，如需更换请告诉我再调整。
+            </div>
+            <el-input v-model="rawInput" type="textarea" :rows="10" placeholder="粘贴文案..."></el-input>
+            <div class="import-preview">预检：{{ previewCount }} 个任务</div>
+            <template #footer>
+                <span class="dialog-footer">
+                    <el-button @click="importVisible = false">取消</el-button>
+                    <el-button type="primary" @click="confirmImport">确认</el-button>
+                </span>
+            </template>
+        </el-dialog>
+    </div>
+
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://unpkg.com/element-plus"></script>
+    <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+    <script src="https://unpkg.com/xlsx/dist/xlsx.full.min.js"></script>
+
+    <script>
+        const { createApp, ref, onMounted, computed } = Vue;
+        const app = createApp({
+            setup() {
+                const tasks = ref([]);
+                const voices = ref([]);
+                const batchVoice = ref('');
+                const selection = ref([]);
+                const isRunning = ref(false);
+                const loadingVoices = ref(false);
+                const logMsg = ref('就绪');
+                const progress = ref(0);
+                const files = ref({}); 
+                const batchDownload = ref('');
+                
+                const importVisible = ref(false);
+                const rawInput = ref('');
+                const splitMode = ref('excel');
+                const excelHeaders = ref([]);
+                const excelRows = ref([]);
+                const excelMode = ref(false);
+
+                const parseTasks = (text, mode) => {
+                    if (!text) return [];
+                    const rows = [];
+                    if (mode === 'line') return text.split(/\r?\n/).filter(l => l.trim() !== '');
+                    if (mode === 'blankline') {
+                        return text.split(/(?:\r?\n\s*){2,}/).filter(c => c.trim() !== '');
+                    }
+                    if (mode === 'excel') {
+                        if (!text.includes('"')) {
+                            const blocks = text.split(/(?:\r?\n\s*){2,}/).filter(c => c.trim() !== '');
+                            return blocks.length ? blocks : [text.trim()];
+                        }
+                        let cell = '', inQ = false;
+                        for (let i = 0; i < text.length; i++) {
+                            const c = text[i];
+                            if (c === '"') {
+                                if (inQ && text[i+1] === '"') { cell += '"'; i++; } else { inQ = !inQ; }
+                            } else if (c === '\n' && !inQ) {
+                                if (cell.trim()) rows.push(cell.trim());
+                                cell = '';
+                            } else if (c !== '\r') cell += c;
+                        }
+                        if (cell.trim()) rows.push(cell.trim());
+                        return rows;
+                    }
+                    return [];
+                };
+
+                const previewCount = computed(() => {
+                    if (excelMode.value && excelRows.value.length) {
+                        return excelRows.value.filter(r => {
+                            const cell = r[0];
+                            return cell !== undefined && String(cell).trim() !== '';
+                        }).length;
+                    }
+                    return parseTasks(rawInput.value, splitMode.value).length;
+                });
+
+                const openImportDialog = async () => {
+                    try {
+                        const t = await navigator.clipboard.readText();
+                        rawInput.value = t;
+                        if (t.includes('\n\n')) splitMode.value = 'blankline';
+                        else if (t.includes('"')) splitMode.value = 'excel';
+                        else splitMode.value = 'excel';
+                    } catch { rawInput.value = ""; }
+                    importVisible.value = true;
+                };
+
+                const confirmImport = () => {
+                    const startId = tasks.value.length + 1;
+                    const defV = batchVoice.value || (voices.value[0] || '');
+
+                    if (excelMode.value) {
+                        const lines = [];
+                        excelRows.value.forEach(r => {
+                            const cell = r[0];
+                            if (cell !== undefined && String(cell).trim() !== '') {
+                                lines.push(String(cell).trim());
+                            }
+                        });
+                        lines.forEach((c, i) => {
+                            tasks.value.push({ id: startId+i, text: c, voice: defV, status: '等待' });
+                        });
+                        importVisible.value = false;
+                        return;
+                    }
+
+                    const rows = parseTasks(rawInput.value, splitMode.value);
+                    rows.forEach((c, i) => {
+                        let fc = c;
+                        if(splitMode.value==='excel' && fc.startsWith('"') && fc.endsWith('"')) fc = fc.slice(1,-1).replace(/""/g,'"');
+                        tasks.value.push({ id: startId+i, text: fc, voice: defV, status: '等待' });
+                    });
+                    importVisible.value = false;
+                };
+
+                const handleFile = (e) => {
+                    const file = e.target.files && e.target.files[0];
+                    if (!file) return;
+                    const name = file.name.toLowerCase();
+                    const reader = new FileReader();
+                    reader.onload = (evt) => {
+                        try {
+                            if (name.endsWith('.csv')) {
+                                const text = evt.target.result || '';
+                                rawInput.value = String(text);
+                                splitMode.value = 'line';
+                                excelHeaders.value = [];
+                                excelRows.value = [];
+                                selectedCol.value = null;
+                                excelMode.value = false;
+                                return;
+                            }
+                            const data = new Uint8Array(evt.target.result);
+                            const wb = XLSX.read(data, { type: 'array' });
+                            const sheetName = wb.SheetNames[0];
+                            const ws = wb.Sheets[sheetName];
+                            const rows = XLSX.utils.sheet_to_json(ws, { header: 1 });
+                            excelHeaders.value = [];
+                            excelRows.value = rows;
+                            excelMode.value = true;
+                        } catch (err) {
+                            ElementPlus.ElMessage.error('Excel 解析失败');
+                        }
+                    };
+                    if (name.endsWith('.csv')) reader.readAsText(file);
+                    else reader.readAsArrayBuffer(file);
+                };
+
+                const fetchVoices = async () => {
+                    loadingVoices.value = true;
+                    await axios.get('/api/voices').then(res => {
+                        if(res.data.voices) {
+                            voices.value = res.data.voices;
+                            if(!batchVoice.value) batchVoice.value = voices.value[0];
+                        }
+                    });
+                    loadingVoices.value = false;
+                };
+
+                const runTasks = async () => {
+                    if(selection.value.length===0) return ElementPlus.ElMessage.warning('请勾选');
+                    isRunning.value = true;
+                    files.value = {}; 
+                    batchDownload.value = '';
+                    await axios.post('/api/run', { tasks: selection.value });
+                    
+                    let timer = setInterval(async () => {
+                        const res = await axios.get('/api/status');
+                        logMsg.value = res.data.log;
+                        progress.value = res.data.progress;
+                        files.value = res.data.files;
+                        batchDownload.value = res.data.batch_download || '';
+                        
+                        // 🟢 关键：同步每一行的状态
+                        const backendStatus = res.data.statuses || {};
+                        tasks.value.forEach(t => {
+                            if (backendStatus[String(t.id)]) {
+                                t.status = backendStatus[String(t.id)];
+                            }
+                        });
+
+                        if(!res.data.running && progress.value >= 100) {
+                            clearInterval(timer);
+                            isRunning.value = false;
+                            ElementPlus.ElMessage.success('完成');
+                        }
+                    }, 1000);
+                };
+
+                const downloadSelected = async () => {
+                    if (selection.value.length === 0) return;
+                    try {
+                        const ids = selection.value.map(t => t.id);
+                        const res = await axios.post('/api/download_selected', { ids });
+                        if (res.data && res.data.url) {
+                            downloadFile(res.data.url);
+                        } else {
+                            ElementPlus.ElMessage.warning('没有可下载的文件');
+                        }
+                    } catch (e) {
+                        ElementPlus.ElMessage.error('下载失败');
+                    }
+                };
+
+                const downloadFile = (path) => {
+                    const link = document.createElement('a');
+                    link.href = path;
+                    link.download = ''; 
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                };
+
+                const handleSelect = (v) => { selection.value = v; };
+                const clearData = () => { tasks.value = []; files.value = {}; };
+                
+                // 🟢 动态颜色
+                const getStatusType = (s) => {
+                    if(s && s.includes('完成')) return 'success';
+                    if(s && (s.includes('失败') || s.includes('错误'))) return 'danger';
+                    if(s && (s.includes('生成') || s.includes('处理'))) return 'warning';
+                    return 'info';
+                };
+
+                onMounted(() => { fetchVoices(); });
+
+                return {
+                    tasks, voices, batchVoice, selection, isRunning, loadingVoices, logMsg, progress, files, batchDownload,
+                    importVisible, rawInput, splitMode, previewCount, openImportDialog, confirmImport,
+                    excelHeaders, excelRows, excelMode,
+                    fetchVoices, login: async()=>{await axios.post('/api/login')}, applyBatch: ()=>{
+                        selection.value.forEach(r => r.voice = batchVoice.value);
+                    }, runTasks, handleSelect, clearData, getStatusType,
+                    downloadFile, downloadSelected, handleFile
+                };
+            }
+        });
+        
+        app.use(ElementPlus);
+        app.mount('#app');
+    </script>
+</body>
+</html>
