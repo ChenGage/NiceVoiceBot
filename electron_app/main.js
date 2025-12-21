@@ -2,6 +2,7 @@ const { app, BrowserWindow, dialog } = require("electron");
 const path = require("path");
 const http = require("http");
 const { spawn } = require("child_process");
+const fs = require("fs");
 
 const SERVER_URL = "http://127.0.0.1:8000";
 const SERVER_PING = "/api/status";
@@ -9,6 +10,14 @@ const SERVER_START_TIMEOUT_MS = 30000;
 const PING_INTERVAL_MS = 500;
 
 let serverProcess = null;
+
+function getLogPath() {
+  const dir = app.getPath("userData");
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+  } catch {}
+  return path.join(dir, "server.log");
+}
 
 function pingServer() {
   return new Promise((resolve) => {
@@ -38,7 +47,10 @@ async function waitForServerReady() {
 
 async function trySpawnServer(command, args, cwd) {
   return new Promise((resolve) => {
-    const proc = spawn(command, args, { cwd, stdio: "ignore" });
+    const logPath = getLogPath();
+    const out = fs.openSync(logPath, "a");
+    const err = fs.openSync(logPath, "a");
+    const proc = spawn(command, args, { cwd, stdio: ["ignore", out, err] });
     proc.on("error", (err) => {
       if (err && err.code === "ENOENT") {
         resolve(null);
@@ -89,7 +101,8 @@ async function startServerIfNeeded() {
 
   dialog.showErrorBox(
     "Server not started",
-    "无法启动服务。若为打包版，请确认 server.exe 已包含在安装包中。"
+    "无法启动服务。请确认 server.exe 已包含在安装包中。\n日志位置: " +
+      getLogPath()
   );
   return null;
 }
