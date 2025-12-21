@@ -23,6 +23,8 @@ macOS (DMG):
 Windows (NSIS):
   npm run build:win
 
+Note: This also produces a portable EXE in dist/ if the installer fails.
+
 Notes
 -----
 - Set NICEVOICE_PYTHON to override the Python executable path.
