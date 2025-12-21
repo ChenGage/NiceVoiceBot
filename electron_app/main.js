@@ -11,19 +11,25 @@ const PING_INTERVAL_MS = 500;
 
 let serverProcess = null;
 
-function getLogPath() {
-  const dir = app.getPath("userData");
+function getLogPaths() {
+  const paths = [];
+  const userDir = app.getPath("userData");
   try {
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(userDir, { recursive: true });
   } catch {}
-  return path.join(dir, "server.log");
+  paths.push(path.join(userDir, "server.log"));
+  const exeDir = path.dirname(process.execPath);
+  paths.push(path.join(exeDir, "server.log"));
+  return paths;
 }
 
 function logLine(msg) {
-  const logPath = getLogPath();
-  try {
-    fs.appendFileSync(logPath, `[${new Date().toISOString()}] ${msg}\n`);
-  } catch {}
+  const line = `[${new Date().toISOString()}] ${msg}\n`;
+  for (const p of getLogPaths()) {
+    try {
+      fs.appendFileSync(p, line);
+    } catch {}
+  }
 }
 
 function resolveServerExecutable() {
@@ -85,7 +91,7 @@ async function waitForServerReady() {
 
 async function trySpawnServer(command, args, cwd) {
   return new Promise((resolve) => {
-    const logPath = getLogPath();
+    const [logPath] = getLogPaths();
     const out = fs.openSync(logPath, "a");
     const err = fs.openSync(logPath, "a");
     const proc = spawn(command, args, { cwd, stdio: ["ignore", out, err] });
@@ -152,7 +158,7 @@ async function startServerIfNeeded() {
   dialog.showErrorBox(
     "Server not started",
     "无法启动服务。请确认 server.exe 已包含在安装包中。\n日志位置: " +
-      getLogPath()
+      getLogPaths().join(" | ")
   );
   return null;
 }
