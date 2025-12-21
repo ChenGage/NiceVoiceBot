@@ -6,8 +6,6 @@
 !macroend
 
 !macro preInit
-  ShowInstDetails show
-  SetAutoClose false
   ; Ensure processes are terminated before NSIS checks
   ExecWait 'taskkill /F /IM NiceVoiceBot.exe'
   ExecWait 'taskkill /F /IM nicevoicebot-electron.exe'
