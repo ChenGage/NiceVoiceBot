@@ -76,6 +76,14 @@
                             >
                                 ⬇️ 下载
                             </el-button>
+                            <el-button 
+                                v-if="scope.row.status && scope.row.status.includes('失败')" 
+                                type="warning" 
+                                size="small" 
+                                @click="retryTask(scope.row)"
+                            >
+                                🔄 重试
+                            </el-button>
                         </template>
                     </el-table-column>
                 </el-table>
@@ -313,6 +321,18 @@
                     }, 1000);
                 };
 
+                const retryTask = async (row) => {
+                    try {
+                        isRunning.value = true;
+                        const res = await axios.post('/api/run', { tasks: [row] });
+                        if (res.data && res.data.error) {
+                            ElementPlus.ElMessage.error(res.data.error);
+                        }
+                    } catch (e) {
+                        ElementPlus.ElMessage.error('重试失败');
+                    }
+                };
+
                 const downloadSelected = async () => {
                     if (selection.value.length === 0) return;
                     try {
@@ -357,7 +377,7 @@
                     fetchVoices, login: async()=>{await axios.post('/api/login')}, applyBatch: ()=>{
                         selection.value.forEach(r => r.voice = batchVoice.value);
                     }, runTasks, handleSelect, clearData, getStatusType,
-                    downloadFile, downloadSelected, handleFile
+                    downloadFile, downloadSelected, handleFile, retryTask
                 };
             }
         });

@@ -27,7 +27,7 @@ from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.chrome.options import Options
-from selenium.common.exceptions import UnexpectedAlertPresentException, NoSuchWindowException, ElementNotInteractableException
+from selenium.common.exceptions import UnexpectedAlertPresentException, NoSuchWindowException, ElementNotInteractableException, ElementClickInterceptedException
 from webdriver_manager.chrome import ChromeDriverManager
 
 # --- 基础配置 ---
@@ -397,11 +397,14 @@ def switch_voice_core(driver, voice_name):
             try:
                 def dialog_ready(drv):
                     try:
-                        dialog = drv.find_element(By.XPATH, "//div[@role='dialog']")
-                        if not dialog.is_displayed():
-                            return False
-                        btns = dialog.find_elements(By.XPATH, ".//button[contains(text(),'使用')]")
-                        return len(btns) > 0
+                        return drv.execute_script("""
+                            const dialog = document.querySelector('#choose_voice_modal[open], dialog[open].modal');
+                            if (!dialog) return false;
+                            const scroll = dialog.querySelector('.tab-content.overflow-y-auto');
+                            if (!scroll) return false;
+                            const useBtn = dialog.querySelector('button:contains("使用"), button');
+                            return !!useBtn;
+                        """)
                     except:
                         return False
 
@@ -411,30 +414,68 @@ def switch_voice_core(driver, voice_name):
             except Exception as e:
                 rethrow_if_window_closed(e)
                 print("[警告] 未检测到音色列表，强制等待")
-                time.sleep(1)
+                time.sleep(2)
                 
         except Exception as e:
             rethrow_if_window_closed(e)
             print(f"[警告] 点击更换声音失败（可能列表已显示）: {e}")
             time.sleep(1.5)
 
+        # 如果弹窗还没出现，再尝试点击一次
+        try:
+            driver.find_element(By.XPATH, "//div[@role='dialog']")
+        except:
+            try:
+                change_btn = driver.find_element(By.XPATH, 
+                    "//button[contains(text(),'更换声音')] | //div[contains(text(),'更换声音')]"
+                )
+                driver.execute_script("arguments[0].click();", change_btn)
+                time.sleep(0.8)
+            except:
+                pass
+
         # --- 步骤3: 滚动查找音色（复刻原版成功逻辑）---
         print(f"[流程] 开始搜索音色: {clean}")
         
-        # 使用原版的 XPath 策略
-        xpath = (
-            f"//*[contains(text(), '{clean}')]"
-            f"/ancestor::div[count(.//button[contains(text(), '使用')]) > 0][1]"
-            f"//button[contains(text(), '使用')]"
-        )
-        
+        # 使用 JS 查找，处理名称被省略为 ...
         found_target = None
         
         # 🟢 滚动逻辑：复刻原版的简单有效策略
         for i in range(15):
             try:
-                tar = driver.find_element(By.XPATH, xpath)
-                if tar.is_displayed():
+                tar = driver.execute_script("""
+                    const clean = arguments[0];
+                    const norm = (s) => String(s || '')
+                        .replace(/[\\s]+/g, '')
+                        .replace(/[.·•。！!，,、:：…]/g, '')
+                        .toLowerCase();
+                    const stripEllipsis = (s) => String(s || '').replace(/(\\.\\.\\.|…)+$/, '');
+                    const target = norm(clean);
+                    const dialog = document.querySelector('#choose_voice_modal[open], dialog[open].modal');
+                    const scope = dialog || document;
+                    const cards = Array.from(scope.querySelectorAll('div')).filter(d =>
+                        d.querySelector('button') && d.querySelector('h3')
+                    );
+                    for (const card of cards) {
+                        const h3 = card.querySelector('h3');
+                        if (!h3) continue;
+                        const raw = stripEllipsis(h3.textContent);
+                        const name = norm(raw);
+                        if (!name) continue;
+                        if (
+                            name.startsWith(target) ||
+                            target.startsWith(name) ||
+                            target.includes(name) ||
+                            name.includes(target)
+                        ) {
+                            const btn = Array.from(card.querySelectorAll('button'))
+                                .find(b => b.textContent && b.textContent.includes('使用'));
+                            if (btn) return btn;
+                        }
+                    }
+                    return null;
+                """, clean)
+                if tar:
                     found_target = tar
                     print(f"[成功] 第 {i+1} 次尝试找到音色")
                     break
@@ -442,26 +483,19 @@ def switch_voice_core(driver, voice_name):
                 rethrow_if_window_closed(e)
                 pass
             
-            # 🟢 原版滚动策略：先尝试弹窗滚动，失败则全局滚动
+            # 🟢 只滚动弹窗内的可滚动容器，避免滚动外层页面
             try:
-                # 优先：在弹窗内寻找真实可滚动容器（scrollHeight > clientHeight）
                 scroll_box = driver.execute_script("""
-                    const dialog = document.querySelector('div[role="dialog"]');
+                    const dialog = document.querySelector('#choose_voice_modal[open], dialog[open].modal');
                     if (!dialog) return null;
-                    const candidates = dialog.querySelectorAll('*');
-                    for (const el of candidates) {
-                        if (!el.offsetParent) continue;
-                        const sh = el.scrollHeight || 0;
-                        const ch = el.clientHeight || 0;
-                        if (sh > ch + 5) return el;
-                    }
+                    const scroll = dialog.querySelector('.tab-content.overflow-y-auto');
+                    if (scroll) return scroll;
                     return dialog;
                 """)
 
                 if not scroll_box:
                     raise Exception("no scroll box")
 
-                # 🟢 关键：先记录滚动高度，确保真的滚动了
                 before = driver.execute_script(
                     "return {top: arguments[0].scrollTop, h: arguments[0].scrollHeight, c: arguments[0].clientHeight};",
                     scroll_box,
@@ -473,7 +507,6 @@ def switch_voice_core(driver, voice_name):
                 )
 
                 if after and before and after.get("top") == before.get("top"):
-                    # 尝试滚轮事件（部分虚拟列表需要）
                     driver.execute_script(
                         "arguments[0].dispatchEvent(new WheelEvent('wheel', {deltaY: 600, bubbles: true}));",
                         scroll_box,
@@ -483,9 +516,7 @@ def switch_voice_core(driver, voice_name):
                     print(f"[滚动] 第 {i+1} 次 - 弹窗内滚动")
             except Exception as e:
                 rethrow_if_window_closed(e)
-                # 兜底：全局滚动
-                driver.execute_script("window.scrollBy(0, 500);")
-                print(f"[滚动] 第 {i+1} 次 - 全局滚动")
+                print(f"[滚动] 第 {i+1} 次 - 弹窗滚动失败")
             
             time.sleep(0.6)
 
@@ -508,6 +539,22 @@ def switch_voice_core(driver, voice_name):
                 print("[成功] JS 点击音色")
             
             print(f"[成功] 已选中音色: {clean}")
+            # 关闭弹窗，避免遮挡输入框
+            try:
+                driver.execute_script("""
+                    var dialog = document.querySelector('div[role="dialog"]');
+                    if (dialog) {
+                        var closeBtn = dialog.querySelector('button[aria-label*="关闭"], .el-dialog__headerbtn, .el-dialog__close');
+                        if (closeBtn) closeBtn.click();
+                    }
+                """)
+            except:
+                pass
+            try:
+                driver.find_element(By.TAG_NAME, "body").send_keys(Keys.ESCAPE)
+            except:
+                pass
+            time.sleep(0.5)
             time.sleep(2)
             return True
         else:
@@ -590,37 +637,37 @@ def generate_audio_core(driver, text, out_dir, tid, batch_name):
         # 输入文本
         try:
             box = WebDriverWait(driver, 10).until(
-                EC.element_to_be_clickable((By.XPATH, "//textarea"))
+                EC.presence_of_element_located((By.XPATH, "//textarea"))
             )
             driver.execute_script(
                 "arguments[0].scrollIntoView({block:'center'});", box
             )
-            box.click()
-            time.sleep(0.2)
 
-            # 优先用 JS 设置值，避免不可交互问题
+            # 只用 JS 写入并触发事件，避免点击被遮挡
             driver.execute_script(
+                "arguments[0].focus();"
                 "arguments[0].value = arguments[1];"
-                "arguments[0].dispatchEvent(new Event('input', {bubbles:true}));",
+                "arguments[0].dispatchEvent(new Event('input', {bubbles:true}));"
+                "arguments[0].dispatchEvent(new Event('change', {bubbles:true}));",
                 box, c
             )
             print("[输入] 文本已填充")
             
-        except ElementNotInteractableException as e:
+        except (ElementNotInteractableException, ElementClickInterceptedException) as e:
             print(f"[警告] 输入框不可交互，尝试重连: {e}")
             try:
                 driver = init_driver_for_tasks()
                 box = WebDriverWait(driver, 10).until(
-                    EC.element_to_be_clickable((By.XPATH, "//textarea"))
+                    EC.presence_of_element_located((By.XPATH, "//textarea"))
                 )
                 driver.execute_script(
                     "arguments[0].scrollIntoView({block:'center'});", box
                 )
-                box.click()
-                time.sleep(0.2)
                 driver.execute_script(
+                    "arguments[0].focus();"
                     "arguments[0].value = arguments[1];"
-                    "arguments[0].dispatchEvent(new Event('input', {bubbles:true}));",
+                    "arguments[0].dispatchEvent(new Event('input', {bubbles:true}));"
+                    "arguments[0].dispatchEvent(new Event('change', {bubbles:true}));",
                     box, c
                 )
                 print("[输入] 文本已填充（重连后）")
@@ -1045,6 +1092,11 @@ def run_tasks_thread(tasks: List[TaskItem]):
                         state.current_log = f"❌ 切人失败"
                         state.task_statuses[tid] = "❌ 音色误"
                         time.sleep(1)
+                        # 切换失败则跳过生成，避免误用上一个音色
+                        state.progress = int(((i + 1) / total) * 100)
+                        continue
+                else:
+                    state.current_log = f"音色未变，跳过切换: {task.voice}"
 
                 state.current_log = f"生成第 {task.id} 条..."
                 state.task_statuses[tid] = "⏳ 生成中..."
