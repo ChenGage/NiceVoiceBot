@@ -54,12 +54,11 @@ async function startServerIfNeeded() {
   const ok = await pingServer();
   if (ok) return null;
 
-  const serverPath = app.isPackaged
-    ? path.join(process.resourcesPath, "server.py")
-    : path.join(__dirname, "..", "server.py");
-  const cwd = app.isPackaged
-    ? process.resourcesPath
-    : path.join(__dirname, "..");
+  const packagedDir = process.resourcesPath;
+  const serverExe = path.join(packagedDir, "server.exe");
+  const serverPy = path.join(__dirname, "..", "server.py");
+  const serverPath = app.isPackaged ? serverExe : serverPy;
+  const cwd = app.isPackaged ? packagedDir : path.join(__dirname, "..");
 
   const candidates = [];
   if (process.env.NICEVOICE_PYTHON) {
@@ -71,18 +70,26 @@ async function startServerIfNeeded() {
     candidates.push("python3", "python");
   }
 
-  for (const cmd of candidates) {
-    // eslint-disable-next-line no-await-in-loop
-    const proc = await trySpawnServer(cmd, [serverPath], cwd);
+  if (app.isPackaged) {
+    const proc = await trySpawnServer(serverPath, [], cwd);
     if (proc) {
       serverProcess = proc;
       return proc;
     }
+  } else {
+    for (const cmd of candidates) {
+      // eslint-disable-next-line no-await-in-loop
+      const proc = await trySpawnServer(cmd, [serverPath], cwd);
+      if (proc) {
+        serverProcess = proc;
+        return proc;
+      }
+    }
   }
 
   dialog.showErrorBox(
-    "Python not found",
-    "无法启动服务：未找到可用的 Python。请安装 Python 3，或设置环境变量 NICEVOICE_PYTHON 指向 Python 路径。"
+    "Server not started",
+    "无法启动服务。若为打包版，请确认 server.exe 已包含在安装包中。"
   );
   return null;
 }

@@ -37,9 +37,18 @@ else:
     CURRENT_DIR = os.getcwd()
 
 def get_app_data_dir():
-    base = os.path.expanduser("~/Library/Application Support/NiceVoiceBot")
-    os.makedirs(base, exist_ok=True)
-    return base
+    system = platform.system()
+    if system == "Windows":
+        base = os.environ.get("APPDATA") or os.environ.get("LOCALAPPDATA")
+        if not base:
+            base = os.path.expanduser("~")
+        path = os.path.join(base, "NiceVoiceBot")
+    elif system == "Darwin":
+        path = os.path.expanduser("~/Library/Application Support/NiceVoiceBot")
+    else:
+        path = os.path.expanduser("~/.nicevoicebot")
+    os.makedirs(path, exist_ok=True)
+    return path
 
 if getattr(sys, "frozen", False):
     DATA_DIR = get_app_data_dir()

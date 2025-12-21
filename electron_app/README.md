@@ -30,3 +30,8 @@ Notes
 - Set NICEVOICE_PYTHON to override the Python executable path.
 - The app expects server.py one level above this folder.
 - On Windows, Python 3 must be installed (or set NICEVOICE_PYTHON).
+  
+Packaged App
+-----------
+- Packaged builds expect a bundled `server.exe` in app resources.
+- GitHub Actions workflow builds `server.exe` into `server_dist/`.

@@ -10,6 +10,7 @@ bin/
 build/
 dist/
 dist_dmg/
+server_dist/
 __pycache__/
 *.pyc
 *.pyo
