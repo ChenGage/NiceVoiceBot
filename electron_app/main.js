@@ -19,6 +19,13 @@ function getLogPath() {
   return path.join(dir, "server.log");
 }
 
+function logLine(msg) {
+  const logPath = getLogPath();
+  try {
+    fs.appendFileSync(logPath, `[${new Date().toISOString()}] ${msg}\n`);
+  } catch {}
+}
+
 function pingServer() {
   return new Promise((resolve) => {
     const req = http.get(`${SERVER_URL}${SERVER_PING}`, (res) => {
@@ -53,8 +60,10 @@ async function trySpawnServer(command, args, cwd) {
     const proc = spawn(command, args, { cwd, stdio: ["ignore", out, err] });
     proc.on("error", (err) => {
       if (err && err.code === "ENOENT") {
+        logLine(`spawn failed: ${command} ENOENT`);
         resolve(null);
       } else {
+        logLine(`spawn failed: ${command} ${String(err)}`);
         resolve(null);
       }
     });
@@ -71,6 +80,7 @@ async function startServerIfNeeded() {
   const serverPy = path.join(__dirname, "..", "server.py");
   const serverPath = app.isPackaged ? serverExe : serverPy;
   const cwd = app.isPackaged ? packagedDir : path.join(__dirname, "..");
+  logLine(`startServer: packaged=${app.isPackaged} serverPath=${serverPath}`);
 
   const candidates = [];
   if (process.env.NICEVOICE_PYTHON) {
@@ -83,6 +93,15 @@ async function startServerIfNeeded() {
   }
 
   if (app.isPackaged) {
+    if (!fs.existsSync(serverPath)) {
+      logLine(`server.exe not found at ${serverPath}`);
+      dialog.showErrorBox(
+        "Server not found",
+        "未找到 server.exe，请确认安装包是否完整。\n日志位置: " +
+          getLogPath()
+      );
+      return null;
+    }
     const proc = await trySpawnServer(serverPath, [], cwd);
     if (proc) {
       serverProcess = proc;
