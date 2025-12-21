@@ -26,6 +26,37 @@ function logLine(msg) {
   } catch {}
 }
 
+function resolveServerExecutable() {
+  const candidates = [];
+  const resources = process.resourcesPath;
+  const exeDir = path.dirname(process.execPath);
+  candidates.push(path.join(resources, "server.exe"));
+  candidates.push(path.join(resources, "app.asar.unpacked", "server.exe"));
+  candidates.push(path.join(exeDir, "resources", "server.exe"));
+  candidates.push(path.join(exeDir, "server.exe"));
+  for (const p of candidates) {
+    if (fs.existsSync(p)) {
+      return p;
+    }
+  }
+  return null;
+}
+
+function copyServerToUserData(src) {
+  const dir = app.getPath("userData");
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+  } catch {}
+  const dest = path.join(dir, "server.exe");
+  try {
+    fs.copyFileSync(src, dest);
+    return dest;
+  } catch (err) {
+    logLine(`copy server.exe failed: ${String(err)}`);
+    return src;
+  }
+}
+
 function pingServer() {
   return new Promise((resolve) => {
     const req = http.get(`${SERVER_URL}${SERVER_PING}`, (res) => {
@@ -76,10 +107,9 @@ async function startServerIfNeeded() {
   if (ok) return null;
 
   const packagedDir = process.resourcesPath;
-  const serverExe = path.join(packagedDir, "server.exe");
   const serverPy = path.join(__dirname, "..", "server.py");
-  const serverPath = app.isPackaged ? serverExe : serverPy;
   const cwd = app.isPackaged ? packagedDir : path.join(__dirname, "..");
+  const serverPath = app.isPackaged ? resolveServerExecutable() : serverPy;
   logLine(`startServer: packaged=${app.isPackaged} serverPath=${serverPath}`);
 
   const candidates = [];
@@ -93,7 +123,7 @@ async function startServerIfNeeded() {
   }
 
   if (app.isPackaged) {
-    if (!fs.existsSync(serverPath)) {
+    if (!serverPath || !fs.existsSync(serverPath)) {
       logLine(`server.exe not found at ${serverPath}`);
       dialog.showErrorBox(
         "Server not found",
@@ -102,7 +132,8 @@ async function startServerIfNeeded() {
       );
       return null;
     }
-    const proc = await trySpawnServer(serverPath, [], cwd);
+    const runPath = copyServerToUserData(serverPath);
+    const proc = await trySpawnServer(runPath, [], cwd);
     if (proc) {
       serverProcess = proc;
       return proc;
