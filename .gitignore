@@ -23,4 +23,5 @@ cookies.pkl
 voices_cache.json
 electron_app/node_modules/
 electron_app/dist/
-electron_app/build/
+electron_app/build/*
+!electron_app/build/installer.nsh
