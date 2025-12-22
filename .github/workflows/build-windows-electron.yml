@@ -37,6 +37,7 @@ jobs:
           if (!(Test-Path server_dist)) { New-Item -ItemType Directory server_dist | Out-Null }
           pyinstaller --noconfirm --onefile server.py --name server
           Copy-Item -Force dist\server.exe server_dist\server.exe
+          if (!(Test-Path server_dist\server)) { New-Item -ItemType File server_dist\server | Out-Null }
 
       - name: Build Windows installer
         working-directory: electron_app

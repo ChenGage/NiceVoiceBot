@@ -22,8 +22,8 @@
     ],
     "extraResources": [
       {
-        "from": "../server_dist/server.exe",
-        "to": "server.exe"
+        "from": "../server_dist",
+        "to": "server_dist"
       },
       {
         "from": "../static",

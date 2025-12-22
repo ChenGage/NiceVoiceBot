@@ -36,10 +36,13 @@ function resolveServerExecutable() {
   const candidates = [];
   const resources = process.resourcesPath;
   const exeDir = path.dirname(process.execPath);
-  candidates.push(path.join(resources, "server.exe"));
-  candidates.push(path.join(resources, "app.asar.unpacked", "server.exe"));
-  candidates.push(path.join(exeDir, "resources", "server.exe"));
-  candidates.push(path.join(exeDir, "server.exe"));
+  const names = process.platform === "win32" ? ["server.exe", "server"] : ["server", "server.exe"];
+  for (const name of names) {
+    candidates.push(path.join(resources, "server_dist", name));
+    candidates.push(path.join(resources, "app.asar.unpacked", "server_dist", name));
+    candidates.push(path.join(exeDir, "resources", "server_dist", name));
+    candidates.push(path.join(exeDir, name));
+  }
   for (const p of candidates) {
     if (fs.existsSync(p)) {
       return p;
@@ -53,7 +56,7 @@ function copyServerToUserData(src) {
   try {
     fs.mkdirSync(dir, { recursive: true });
   } catch {}
-  const dest = path.join(dir, "server.exe");
+  const dest = path.join(dir, path.basename(src));
   try {
     fs.copyFileSync(src, dest);
     return dest;
@@ -89,12 +92,12 @@ async function waitForServerReady() {
   return false;
 }
 
-async function trySpawnServer(command, args, cwd) {
+async function trySpawnServer(command, args, cwd, env) {
   return new Promise((resolve) => {
     const [logPath] = getLogPaths();
     const out = fs.openSync(logPath, "a");
     const err = fs.openSync(logPath, "a");
-    const proc = spawn(command, args, { cwd, stdio: ["ignore", out, err] });
+    const proc = spawn(command, args, { cwd, env, stdio: ["ignore", out, err] });
     proc.on("error", (err) => {
       if (err && err.code === "ENOENT") {
         logLine(`spawn failed: ${command} ENOENT`);
@@ -117,6 +120,7 @@ async function startServerIfNeeded() {
   const cwd = app.isPackaged ? packagedDir : path.join(__dirname, "..");
   const serverPath = app.isPackaged ? resolveServerExecutable() : serverPy;
   logLine(`startServer: packaged=${app.isPackaged} serverPath=${serverPath}`);
+  const env = { ...process.env };
 
   const candidates = [];
   if (process.env.NICEVOICE_PYTHON) {
@@ -139,7 +143,14 @@ async function startServerIfNeeded() {
       return null;
     }
     const runPath = copyServerToUserData(serverPath);
-    const proc = await trySpawnServer(runPath, [], cwd);
+    const binDir = path.join(packagedDir, "bin");
+    const chromeExe = path.join(binDir, "chrome.exe");
+    const ffmpegExe = path.join(binDir, "ffmpeg.exe");
+    const driverExe = path.join(binDir, "chromedriver.exe");
+    if (fs.existsSync(chromeExe)) env.NICEVOICE_CHROME = chromeExe;
+    if (fs.existsSync(ffmpegExe)) env.NICEVOICE_FFMPEG = ffmpegExe;
+    if (fs.existsSync(driverExe)) env.NICEVOICE_CHROMEDRIVER = driverExe;
+    const proc = await trySpawnServer(runPath, [], cwd, env);
     if (proc) {
       serverProcess = proc;
       return proc;
@@ -147,7 +158,7 @@ async function startServerIfNeeded() {
   } else {
     for (const cmd of candidates) {
       // eslint-disable-next-line no-await-in-loop
-      const proc = await trySpawnServer(cmd, [serverPath], cwd);
+      const proc = await trySpawnServer(cmd, [serverPath], cwd, env);
       if (proc) {
         serverProcess = proc;
         return proc;

@@ -33,6 +33,6 @@ Notes
   
 Packaged App
 -----------
-- Packaged builds expect a bundled `server.exe` in app resources.
-- GitHub Actions workflow builds `server.exe` into `server_dist/`.
+- Packaged builds expect `server_dist/server(.exe)` in app resources.
+- GitHub Actions (Windows) builds `server.exe` into `server_dist/`.
 - Runtime log is written to the Electron userData directory (server.log).
