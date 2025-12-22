@@ -12,7 +12,7 @@ import zipfile
 import sys
 import webbrowser
 from datetime import datetime
-from typing import List
+from typing import List, Optional
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
@@ -607,14 +607,25 @@ def download_audio(url, fp):
             print(f"[错误] 下载重试失败: {e2}")
             return False
 
-def generate_audio_core(driver, text, out_dir, tid, batch_name):
+def normalize_filename_fragment(value):
+    if value is None:
+        return ""
+    cleaned = str(value).strip()
+    if not cleaned:
+        return ""
+    cleaned = cleaned.replace("/", "_").replace("\\", "_").replace(":", "_")
+    cleaned = cleaned.replace("\n", "").replace("\r", "").replace("\t", "")
+    return cleaned[:64]
+
+def generate_audio_core(driver, text, out_dir, tid, batch_name, seq=None):
     """
     使用队列机制的配音生成逻辑
     """
     chunks = split_text(text)
     is_single = len(chunks) == 1
     clean_name = text[:10].replace("\n", "").replace("/", "").strip()
-    final_name = f"{tid:02d}_{clean_name}.mp3"
+    seq_name = normalize_filename_fragment(seq)
+    final_name = f"{seq_name}.mp3" if seq_name else f"{tid:02d}_{clean_name}.mp3"
     files = []
     tmp = os.path.join(out_dir, "temp")
     if not os.path.exists(tmp): 
@@ -948,6 +959,7 @@ class TaskItem(BaseModel):
     id: int
     text: str
     voice: str
+    seq: Optional[str] = None
     status: str = "等待"
 
 class TaskRequest(BaseModel):
@@ -1101,7 +1113,7 @@ def run_tasks_thread(tasks: List[TaskItem]):
                 state.current_log = f"生成第 {task.id} 条..."
                 state.task_statuses[tid] = "⏳ 生成中..."
                 
-                if generate_audio_core(driver, task.text, out_dir, task.id, batch_name):
+                if generate_audio_core(driver, task.text, out_dir, task.id, batch_name, task.seq):
                      state.current_log = f"✅ 完成"
                      state.task_statuses[tid] = "✅ 完成"
                 else: 
@@ -1192,11 +1204,12 @@ if __name__ == "__main__":
     import uvicorn
     if not os.path.exists("static"): os.makedirs("static")
     print("🚀 服务启动！请访问 http://127.0.0.1:8000")
-    def _open_browser():
-        time.sleep(1.5)
-        try:
-            webbrowser.open("http://127.0.0.1:8000")
-        except:
-            pass
-    threading.Thread(target=_open_browser, daemon=True).start()
+    if os.environ.get("NICEVOICE_NO_BROWSER", "").lower() not in ("1", "true", "yes"):
+        def _open_browser():
+            time.sleep(1.5)
+            try:
+                webbrowser.open("http://127.0.0.1:8000")
+            except:
+                pass
+        threading.Thread(target=_open_browser, daemon=True).start()
     uvicorn.run(app, host="127.0.0.1", port=8000)

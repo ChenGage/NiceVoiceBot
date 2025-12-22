@@ -1,0 +1,55 @@
+{
+  "name": "nicevoicebot-desktop",
+  "version": "0.2.0",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "build:mac": "electron-builder --mac",
+    "build:win": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^30.0.0",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "com.nicevoice.bot.desktop",
+    "productName": "NiceVoiceBot Desktop",
+    "directories": {
+      "output": "dist_desktop"
+    },
+    "files": [
+      "**/*",
+      "../server.py",
+      "../static/**"
+    ],
+    "extraResources": [
+      {
+        "from": "../server_dist",
+        "to": "server_dist"
+      },
+      {
+        "from": "../static",
+        "to": "static"
+      },
+      {
+        "from": "../bin",
+        "to": "bin"
+      }
+    ],
+    "mac": {
+      "target": [
+        "dmg"
+      ]
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "include": "build/installer.nsh"
+    }
+  }
+}

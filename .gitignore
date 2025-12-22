@@ -26,3 +26,7 @@ electron_app/node_modules/
 electron_app/dist/
 electron_app/build/*
 !electron_app/build/installer.nsh
+electron_app_desktop/node_modules/
+electron_app_desktop/dist/
+electron_app_desktop/build/*
+!electron_app_desktop/build/installer.nsh

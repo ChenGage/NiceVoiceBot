@@ -49,6 +49,7 @@
                 <el-table :data="tasks" height="500" border stripe @selection-change="handleSelect">
                     <el-table-column type="selection" width="50" align="center"></el-table-column>
                     <el-table-column prop="id" label="ID" width="70" align="center"></el-table-column>
+                    <el-table-column prop="seq" label="序号" width="100" align="center"></el-table-column>
                     <el-table-column label="配音角色" width="250">
                         <template #default="scope">
                             <el-select v-model="scope.row.voice" size="small" filterable style="width: 100%">
@@ -130,7 +131,7 @@
                 <input type="file" accept=".xlsx,.csv" @change="handleFile" />
             </div>
             <div v-if="excelHeaders.length" style="margin-bottom: 10px; color: #666;">
-                默认读取第一列，如需更换请告诉我再调整。
+                支持两列：序号 + 文案；若只有一列则视为文案。
             </div>
             <el-input v-model="rawInput" type="textarea" :rows="10" placeholder="粘贴文案..."></el-input>
             <div class="import-preview">预检：{{ previewCount }} 个任务</div>
@@ -201,7 +202,7 @@
                 const previewCount = computed(() => {
                     if (excelMode.value && excelRows.value.length) {
                         return excelRows.value.filter(r => {
-                            const cell = r[0];
+                            const cell = r.length > 1 ? r[1] : r[0];
                             return cell !== undefined && String(cell).trim() !== '';
                         }).length;
                     }
@@ -225,14 +226,24 @@
 
                     if (excelMode.value) {
                         const lines = [];
-                        excelRows.value.forEach(r => {
-                            const cell = r[0];
-                            if (cell !== undefined && String(cell).trim() !== '') {
-                                lines.push(String(cell).trim());
+                        excelRows.value.forEach((r, idx) => {
+                            const hasSeq = r.length > 1;
+                            const seqCell = hasSeq ? r[0] : "";
+                            const textCell = hasSeq ? r[1] : r[0];
+                            const seqText = hasSeq ? String(seqCell).trim() : "";
+                            const textText = textCell !== undefined ? String(textCell).trim() : "";
+                            if (!textText) return;
+                            if (idx === 0 && hasSeq) {
+                                const headerSeq = /^(序号|编号|id)$/i.test(seqText);
+                                const headerText = /^(文案|文本|内容)$/i.test(textText);
+                                if (headerSeq || headerText) return;
                             }
+                            lines.push({ seq: seqText, text: textText });
                         });
-                        lines.forEach((c, i) => {
-                            tasks.value.push({ id: startId+i, text: c, voice: defV, status: '等待' });
+                        lines.forEach((item, i) => {
+                            const payload = { id: startId+i, text: item.text, voice: defV, status: '等待' };
+                            if (item.seq) payload.seq = item.seq;
+                            tasks.value.push(payload);
                         });
                         importVisible.value = false;
                         return;
