@@ -122,6 +122,9 @@ if getattr(sys, "frozen", False):
 else:
     STATIC_DIR = os.path.join(CURRENT_DIR, "static")
 
+if not os.path.exists(STATIC_DIR):
+    os.makedirs(STATIC_DIR, exist_ok=True)
+
 app = FastAPI()
 
 app.add_middleware(
@@ -1202,7 +1205,6 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 if __name__ == "__main__":
     import uvicorn
-    if not os.path.exists("static"): os.makedirs("static")
     print("🚀 服务启动！请访问 http://127.0.0.1:8000")
     if os.environ.get("NICEVOICE_NO_BROWSER", "").lower() not in ("1", "true", "yes"):
         def _open_browser():
